@@ -1,0 +1,25 @@
+# CCS build output (keep the makefile and project files)
+Double_Pulse_Test/CPU1_RAM/*
+!Double_Pulse_Test/CPU1_RAM/makefile
+Double_Pulse_Test/CPU1_FLASH/
+Double_Pulse_Test/Debug/
+Double_Pulse_Test/Release/
+*.out
+*.obj
+*.map
+*.pp
+*.d
+
+# CCS workspace and IDE files
+.metadata/
+.launches/
+.settings/org.eclipse.*
+.theia/
+
+# Temporary files written by the GUI
+.dpt_gui_config_*.tmp
+
+# Python
+__pycache__/
+*.pyc
+.venv/

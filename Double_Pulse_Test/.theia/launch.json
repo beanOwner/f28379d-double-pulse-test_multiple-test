@@ -1,0 +1,21 @@
+{
+  // Use IntelliSense to learn about possible attributes.
+  // Hover to view descriptions of existing attributes.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Double_Pulse_Test",
+      "type": "ccs-debug",
+      "request": "launch",
+      "projectInfo": {
+        "name": "Double_Pulse_Test",
+        "resourceId": "/Double_Pulse_Test"
+      },
+      "launchSettings": {
+        "coresToLoadForProjectLaunch": [
+          "C28xx_CPU1"
+        ]
+      }
+    }
+  ]
+}
