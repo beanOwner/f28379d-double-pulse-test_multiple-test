@@ -1,20 +1,20 @@
-# CCS build output (keep the makefile and project files)
-Double_Pulse_Test/CPU1_RAM/*
-!Double_Pulse_Test/CPU1_RAM/makefile
+# CCS build output (CCS regenerates it on the first build)
+Double_Pulse_Test/CPU1_RAM/
 Double_Pulse_Test/CPU1_FLASH/
 Double_Pulse_Test/Debug/
 Double_Pulse_Test/Release/
 *.out
 *.obj
+*.d
 *.map
 *.pp
-*.d
 
-# CCS workspace and IDE files
+# IDE and tool settings (personal, not part of the project)
 .metadata/
 .launches/
-.settings/org.eclipse.*
 .theia/
+.clangd
+.codex/
 
 # Temporary files written by the GUI
 .dpt_gui_config_*.tmp
