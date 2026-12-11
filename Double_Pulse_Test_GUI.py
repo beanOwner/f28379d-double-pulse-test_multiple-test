@@ -27,6 +27,7 @@ def _check_python_modules() -> None:
         "tempfile",
         "threading",
         "tkinter",
+        "struct",
         "typing",
         "xml",
     )
@@ -50,6 +51,7 @@ _check_python_modules()
 import math
 import os
 import queue
+import struct
 import subprocess
 import tempfile
 import threading
@@ -63,15 +65,25 @@ from typing import cast
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 SESSION_SCRIPT_NAME = "DPT_CCS_Session.mjs"
 
-# Must match the firmware. EPWM_COUNTS_PER_US is TBCLK in MHz (100 MHz EPWMCLK
-# with CLKDIV = HSPCLKDIV = 1 on the F28379D). TBPRD is a 16-bit register.
-EPWM_COUNTS_PER_US = 100.0
+# Must match DPT_main.c (EPWM_COUNTS_PER_US, TBPRD_MAX). EPWM_COUNTS_PER_US is
+# TBCLK in MHz: the firmware assumes EPWMCLK = 50 MHz with CLKDIV = HSPCLKDIV = 1,
+# so 1 count = 20 ns. TBPRD is a 16-bit register.
+EPWM_COUNTS_PER_US = 50.0
 TBPRD_MAX = 65535
 
 # Parameter order used everywhere: the tuple layout passed between methods.
 #   0 voltage (V), 1 delta current (A), 2 inductance (uH),
 #   3 second pulse ON-time t3 (us), 4 pulse gap t2 (us), 5 max peak current (A)
 Parameters = tuple[float, float, float, float, float, float]
+
+
+def _f32(value: float) -> float:
+    """Round a value to C float32_t, the precision the firmware calculates in.
+
+    Without this, values that land on x.5 counts (for example t3 = 5.1 us)
+    can round one count differently in Python (float64) and in the firmware.
+    """
+    return struct.unpack("f", struct.pack("f", value))[0]
 
 
 @dataclass(frozen=True)
@@ -90,8 +102,10 @@ class DerivedTiming:
 def compute_timing(parameters: Parameters) -> DerivedTiming:
     """Reproduce the firmware calculation and enforce every cross-parameter rule.
 
-    Mirrors the firmware: t1 = L * dI / V, each segment converted to counts and
-    rounded on its own, then summed into CMPA, CMPB and TBPRD. Raises
+    Mirrors computeDPTTiming() in DPT_main.c: t1 = L * dI / V, each segment
+    converted to counts; the limits are checked on the unrounded counts (as the
+    firmware does), then each segment is rounded on its own and summed into
+    CMPA, CMPB and TBPRD. Raises
     ValueError with a readable reason when the firmware would reject the
     values or when the expected peak current exceeds the configured limit.
     """
@@ -104,24 +118,35 @@ def compute_timing(parameters: Parameters) -> DerivedTiming:
             "reach zero before the next counter period (idle = t2 - t3)."
         )
 
-    t1_us = inductance * delta_current / voltage
-    cmpa_f = t1_us * EPWM_COUNTS_PER_US
-    off_f = t_off * EPWM_COUNTS_PER_US
-    half_on_f = t_on * EPWM_COUNTS_PER_US / 2.0
+    # Same operations, in the same order and float32 precision, as the firmware.
+    voltage_f, current_f, inductance_f = (
+        _f32(voltage), _f32(delta_current), _f32(inductance)
+    )
+    t_on_f, t_off_f = _f32(t_on), _f32(t_off)
+    t1_us = _f32(_f32(inductance_f * current_f) / voltage_f)
+    cmpa_f = _f32(t1_us * EPWM_COUNTS_PER_US)
+    off_f = _f32(t_off_f * EPWM_COUNTS_PER_US)
+    half_on_f = _f32(_f32(t_on_f * EPWM_COUNTS_PER_US) / 2.0)
+    tbprd_f = _f32(_f32(cmpa_f + off_f) + half_on_f)
 
-    cmpa = int(cmpa_f + 0.5)
-    cmpb = cmpa + int(off_f + 0.5)
-    tbprd = cmpb + int(half_on_f + 0.5)
-
-    if cmpa < 1:
+    # Same checks, on the same unrounded values, as the firmware.
+    if cmpa_f < 1.0:
         raise ValueError(
             f"First pulse t1 = L*dI/V = {t1_us * 1000:.3g} ns is shorter than one "
             f"EPWM count ({1000 / EPWM_COUNTS_PER_US:g} ns). Increase the "
             "current or inductance, or lower the voltage."
         )
-    if int(half_on_f + 0.5) < 1:
+    if half_on_f < 1.0:
         raise ValueError("Second pulse ON-time is shorter than two EPWM counts.")
-    if tbprd > TBPRD_MAX:
+
+    # Round each segment, then add (same as the firmware).
+    cmpa = int(_f32(cmpa_f + 0.5))
+    cmpb = cmpa + int(_f32(off_f + 0.5))
+    tbprd = cmpb + int(_f32(half_on_f + 0.5))
+
+    # The firmware checks tbprd_f; the rounded sum is also checked here because
+    # it could exceed 16 bits and wrap in the firmware's uint16_t.
+    if tbprd_f > TBPRD_MAX or tbprd > TBPRD_MAX:
         raise ValueError(
             f"Total up-count time t1 + t2 + t3/2 = "
             f"{tbprd / EPWM_COUNTS_PER_US:.1f} us gives TBPRD = {tbprd}, above "
